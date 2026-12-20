@@ -67,32 +67,30 @@ class StripeSubscriptionController extends Controller
             return to_route('dashboard');
         }
 
-        try {
-            $payment = DB::transaction(function () use ($user, $plan, $stripe): SubscriptionPayment {
-                return $user->subscriptionPayments()->create([
-                    'subscription_plan_id' => $plan->id,
-                    'amount' => $stripe->amountFor($plan),
-                    'currency' => $plan->currency,
-                    'status' => 'pending',
-                ]);
-            });
+        $payment = DB::transaction(function () use ($user, $plan, $stripe): SubscriptionPayment {
+            return $user->subscriptionPayments()->create([
+                'subscription_plan_id' => $plan->id,
+                'amount' => $stripe->amountFor($plan),
+                'currency' => $plan->currency,
+                'status' => 'pending',
+            ]);
+        });
 
-            return redirect()->away($stripe->createCheckoutSession($payment, $user, $plan));
+        try {
+            $checkoutUrl = $stripe->createCheckoutSession($payment, $user, $plan);
         } catch (RuntimeException $exception) {
-            if (isset($payment)) {
-                $payment->update(['status' => 'failed']);
-            }
+            $payment->update(['status' => 'failed']);
 
             return to_route('subscription.checkout.show')
                 ->withErrors(['stripe' => $exception->getMessage()]);
         } catch (ConnectionException) {
-            if (isset($payment)) {
-                $payment->update(['status' => 'failed']);
-            }
+            $payment->update(['status' => 'failed']);
 
             return to_route('subscription.checkout.show')
                 ->withErrors(['stripe' => 'Stripe ne répond pas pour le moment. Réessayez dans quelques instants.']);
         }
+
+        return redirect()->away($checkoutUrl);
     }
 
     public function complete(

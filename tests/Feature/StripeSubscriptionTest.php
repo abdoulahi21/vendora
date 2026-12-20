@@ -89,6 +89,28 @@ class StripeSubscriptionTest extends TestCase
             && $request['line_items'][0]['price_data']['unit_amount'] === 10000);
     }
 
+    public function test_stripe_connection_failure_marks_the_pending_payment_failed(): void
+    {
+        $this->configureStripeTestMode();
+        $plan = $this->createPlan();
+        $user = User::factory()->create(['selected_subscription_plan_id' => $plan->id]);
+        Http::fake([
+            'https://api.stripe.com/v1/checkout/sessions' => Http::failedConnection(),
+        ]);
+
+        $this->actingAs($user)
+            ->from(route('subscription.checkout.show'))
+            ->post(route('subscription.checkout.start'))
+            ->assertRedirect(route('subscription.checkout.show'))
+            ->assertSessionHasErrors('stripe');
+
+        $this->assertDatabaseHas('subscription_payments', [
+            'user_id' => $user->id,
+            'subscription_plan_id' => $plan->id,
+            'status' => 'failed',
+        ]);
+    }
+
     public function test_success_return_retrieves_and_verifies_the_checkout_before_marking_paid(): void
     {
         $this->configureStripeTestMode();

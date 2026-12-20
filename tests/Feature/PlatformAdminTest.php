@@ -8,6 +8,7 @@ use App\Models\User;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Hash;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
@@ -30,6 +31,8 @@ class PlatformAdminTest extends TestCase
     public function test_database_seeder_creates_the_configured_platform_admin_idempotently(): void
     {
         config()->set('platform.admin_emails', ['admin@example.test']);
+        config()->set('platform.admin_seed_name', 'Admin plateforme');
+        config()->set('platform.admin_seed_password', 'test-admin-password');
 
         $this->seed(DatabaseSeeder::class);
 
@@ -38,6 +41,7 @@ class PlatformAdminTest extends TestCase
 
         $this->assertSame('Admin plateforme', $admin->name);
         $this->assertNotNull($admin->email_verified_at);
+        $this->assertTrue(Hash::check('test-admin-password', $admin->password));
         $this->assertTrue(Gate::forUser($admin)->allows('manage-platform'));
 
         $this->seed(DatabaseSeeder::class);

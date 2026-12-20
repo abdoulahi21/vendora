@@ -96,9 +96,9 @@ class StoreSalesTest extends TestCase
         $this->assertSame(12.0, (float) $sale->refunds()->sum('amount'));
         $this->get(route('stores.sales.show', [$store, $sale->id]))
             ->assertInertia(fn (Assert $page) => $page
-                ->where('transaction.returned_amount', '12.00')
-                ->where('transaction.refunded_amount', '12.00')
-                ->where('transaction.items.0.returned_quantity', '1.000')
+                ->where('transaction.returned_amount', static fn (mixed $amount): bool => is_numeric($amount) && (float) $amount === 12.0)
+                ->where('transaction.refunded_amount', static fn (mixed $amount): bool => is_numeric($amount) && (float) $amount === 12.0)
+                ->where('transaction.items.0.returned_quantity', static fn (mixed $quantity): bool => is_numeric($quantity) && (float) $quantity === 1.0)
                 ->has('transaction.returns.0.refunds', 2),
             );
 
