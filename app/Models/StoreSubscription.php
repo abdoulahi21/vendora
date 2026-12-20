@@ -10,8 +10,10 @@ use Illuminate\Support\Carbon;
 /**
  * @property Carbon|null $starts_at
  * @property Carbon|null $ends_at
+ * @property Carbon|null $grace_period_ends_at
+ * @property string|null $stripe_subscription_id
  */
-#[Fillable(['store_id', 'subscription_plan_id', 'status', 'starts_at', 'ends_at', 'manual_payment_reference', 'notes', 'updated_by'])]
+#[Fillable(['store_id', 'subscription_plan_id', 'status', 'starts_at', 'ends_at', 'manual_payment_reference', 'notes', 'updated_by', 'stripe_subscription_id', 'grace_period_ends_at'])]
 class StoreSubscription extends Model
 {
     protected function casts(): array
@@ -19,6 +21,7 @@ class StoreSubscription extends Model
         return [
             'starts_at' => 'date',
             'ends_at' => 'date',
+            'grace_period_ends_at' => 'datetime',
         ];
     }
 
@@ -44,7 +47,11 @@ class StoreSubscription extends Model
     {
         $today = now($store->timezone)->toDateString();
 
-        return in_array($this->status, ['trial', 'active'], true)
+        $statusAllowsAccess = in_array($this->status, ['trial', 'active'], true)
+            || ($this->status === 'past_due'
+                && $this->grace_period_ends_at?->isFuture() === true);
+
+        return $statusAllowsAccess
             && ($this->starts_at === null || $this->starts_at->toDateString() <= $today)
             && ($this->ends_at === null || $this->ends_at->toDateString() >= $today);
     }

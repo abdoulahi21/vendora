@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\StripeSubscription;
 use App\Models\SubscriptionPayment;
 use App\Models\SubscriptionPlan;
 use App\Models\User;
@@ -32,44 +33,69 @@ class StripeCheckoutService
         User $user,
         SubscriptionPlan $plan,
     ): string {
-        $secret = $this->testSecret();
+        $secret = $this->stripeSecret();
+        $mode = $payment->checkout_mode;
+
+        if (! in_array($mode, ['payment', 'subscription'], true)) {
+            throw new RuntimeException('Le mode de paiement du forfait est invalide.');
+        }
+
+        $metadata = [
+            'subscription_payment_id' => (string) $payment->id,
+            'user_id' => (string) $user->id,
+            'subscription_plan_id' => (string) $plan->id,
+        ];
+        $priceData = [
+            'currency' => strtolower($plan->currency),
+            'unit_amount' => $payment->amount,
+            'product_data' => ['name' => $plan->name],
+        ];
+
+        if ($mode === 'subscription') {
+            $priceData['recurring'] = [
+                'interval' => $plan->period_unit,
+                'interval_count' => $plan->period_count,
+            ];
+        }
+
+        $payload = [
+            'mode' => $mode,
+            'success_url' => route('subscription.checkout.return', [
+                'payment' => $payment->id,
+            ], absolute: true).'?session_id={CHECKOUT_SESSION_ID}',
+            'cancel_url' => route('subscription.checkout.show', [
+                'cancelled' => 1,
+            ], absolute: true),
+            'client_reference_id' => (string) $payment->id,
+            'customer_email' => $user->email,
+            'line_items' => [[
+                'price_data' => $priceData,
+                'quantity' => 1,
+            ]],
+            'metadata' => $metadata,
+        ];
+
+        if ($mode === 'subscription') {
+            $payload['subscription_data'] = ['metadata' => $metadata];
+        }
 
         $response = Http::asForm()
             ->withBasicAuth($secret, '')
             ->withHeaders(['Idempotency-Key' => 'vendora-subscription-'.$payment->id])
             ->timeout(15)
-            ->post('https://api.stripe.com/v1/checkout/sessions', [
-                'mode' => 'payment',
-                'success_url' => route('subscription.checkout.return', [
-                    'payment' => $payment->id,
-                ], absolute: true).'?session_id={CHECKOUT_SESSION_ID}',
-                'cancel_url' => route('subscription.checkout.show', [
-                    'cancelled' => 1,
-                ], absolute: true),
-                'client_reference_id' => (string) $payment->id,
-                'customer_email' => $user->email,
-                'line_items' => [[
-                    'price_data' => [
-                        'currency' => strtolower($plan->currency),
-                        'unit_amount' => $payment->amount,
-                        'product_data' => ['name' => $plan->name],
-                    ],
-                    'quantity' => 1,
-                ]],
-                'metadata' => [
-                    'subscription_payment_id' => (string) $payment->id,
-                    'user_id' => (string) $user->id,
-                    'subscription_plan_id' => (string) $plan->id,
-                ],
-            ]);
+            ->post('https://api.stripe.com/v1/checkout/sessions', $payload);
 
         $this->throwIfStripeFailed($response);
         $session = $response->json();
         $sessionId = $session['id'] ?? null;
         $checkoutUrl = $session['url'] ?? null;
 
-        if (! is_string($sessionId) || ! str_starts_with($sessionId, 'cs_test_') || ! is_string($checkoutUrl)) {
-            throw new RuntimeException('Stripe n’a pas retourné une session Checkout de test valide.');
+        $expectedSessionPrefix = $this->isTestMode() ? 'cs_test_' : 'cs_live_';
+
+        if (! is_string($sessionId)
+            || ! str_starts_with($sessionId, $expectedSessionPrefix)
+            || ! is_string($checkoutUrl)) {
+            throw new RuntimeException('Stripe n’a pas retourné une session Checkout valide pour le mode configuré.');
         }
 
         $url = parse_url($checkoutUrl);
@@ -89,7 +115,7 @@ class StripeCheckoutService
      */
     public function retrieveCheckoutSession(string $sessionId): array
     {
-        $response = Http::withBasicAuth($this->testSecret(), '')
+        $response = Http::withBasicAuth($this->stripeSecret(), '')
             ->timeout(15)
             ->get('https://api.stripe.com/v1/checkout/sessions/'.rawurlencode($sessionId));
 
@@ -102,6 +128,49 @@ class StripeCheckoutService
         }
 
         return $session;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function retrieveSubscription(string $subscriptionId): array
+    {
+        $response = Http::withBasicAuth($this->stripeSecret(), '')
+            ->timeout(15)
+            ->get('https://api.stripe.com/v1/subscriptions/'.rawurlencode($subscriptionId));
+
+        $this->throwIfStripeFailed($response);
+
+        $subscription = $response->json();
+
+        if (! is_array($subscription)) {
+            throw new RuntimeException('La réponse de Stripe ne contient pas un abonnement valide.');
+        }
+
+        return $subscription;
+    }
+
+    public function createCustomerPortalSession(StripeSubscription $subscription): string
+    {
+        $response = Http::asForm()
+            ->withBasicAuth($this->stripeSecret(), '')
+            ->timeout(15)
+            ->post('https://api.stripe.com/v1/billing_portal/sessions', [
+                'customer' => $subscription->stripe_customer_id,
+                'return_url' => route('dashboard', absolute: true),
+            ]);
+
+        $this->throwIfStripeFailed($response);
+        $url = $response->json('url');
+        $parsedUrl = is_string($url) ? parse_url($url) : false;
+
+        if (! is_string($url)
+            || ($parsedUrl['scheme'] ?? null) !== 'https'
+            || ($parsedUrl['host'] ?? null) !== 'billing.stripe.com') {
+            throw new RuntimeException('Stripe n’a pas retourné une URL de portail client valide.');
+        }
+
+        return $url;
     }
 
     /**
@@ -172,16 +241,25 @@ class StripeCheckoutService
         return false;
     }
 
-    private function testSecret(): string
+    public function isTestMode(): bool
+    {
+        $testMode = config('services.stripe.test_mode');
+
+        if (! is_bool($testMode)) {
+            throw new RuntimeException('STRIPE_TEST_MODE doit être true ou false.');
+        }
+
+        return $testMode;
+    }
+
+    private function stripeSecret(): string
     {
         $secret = config('services.stripe.secret');
+        $expectedPrefix = $this->isTestMode() ? 'sk_test_' : 'sk_live_';
 
-        if (app()->isProduction()
-            || ! config('services.stripe.test_mode')
-            || ! is_string($secret)
-            || ! str_starts_with($secret, 'sk_test_')) {
+        if (! is_string($secret) || ! str_starts_with($secret, $expectedPrefix)) {
             throw new RuntimeException(
-                'Stripe est limité au mode test. Configurez STRIPE_SECRET avec une clé sk_test_ dans un environnement non productif.',
+                'La clé STRIPE_SECRET ne correspond pas au mode Stripe configuré. Utilisez sk_test_ en test et sk_live_ en production réelle.',
             );
         }
 
@@ -198,8 +276,8 @@ class StripeCheckoutService
 
         throw new RuntimeException(
             is_string($message) && $message !== ''
-                ? 'Stripe Checkout a refusé la requête : '.$message
-                : 'Stripe Checkout a échoué avec le statut HTTP '.$response->status().'.',
+                ? 'Stripe a refusé la requête : '.$message
+                : 'Stripe a échoué avec le statut HTTP '.$response->status().'.',
         );
     }
 
@@ -218,7 +296,8 @@ class StripeCheckoutService
             || (string) ($metadata['user_id'] ?? '') !== (string) $payment->user_id
             || (string) ($metadata['subscription_plan_id'] ?? '') !== (string) $payment->subscription_plan_id
             || (string) ($session['client_reference_id'] ?? '') !== (string) $payment->id
-            || ($session['mode'] ?? null) !== 'payment'
+            || ($session['mode'] ?? null) !== $payment->checkout_mode
+            || (isset($session['livemode']) && $session['livemode'] === $this->isTestMode())
             || (int) ($session['amount_total'] ?? -1) !== $payment->amount
             || strtolower((string) ($session['currency'] ?? '')) !== strtolower($payment->currency)) {
             throw new RuntimeException('La session Stripe ne correspond pas au paiement attendu.');

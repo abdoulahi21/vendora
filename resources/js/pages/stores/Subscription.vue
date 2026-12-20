@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Head, Link } from '@inertiajs/vue3';
+import { Head, Link, useForm } from '@inertiajs/vue3';
 import { dashboard } from '@/routes';
 
 const props = defineProps<{
@@ -10,6 +10,7 @@ const props = defineProps<{
         ends_at: string | null;
         manual_payment_reference: string | null;
         is_usable: boolean;
+        cancel_at_period_end: boolean;
         plan: {
             name: string;
             description: string | null;
@@ -23,7 +24,11 @@ const props = defineProps<{
         products: number;
         members: number;
     };
+    can_manage_billing: boolean;
+    errors?: Record<string, string>;
 }>();
+
+const billingForm = useForm({});
 
 const statusLabels: Record<string, string> = {
     trial: 'Période d’essai',
@@ -61,8 +66,9 @@ defineOptions({
                     Abonnement Vendora
                 </h1>
                 <p class="mt-1 text-sm text-muted-foreground">
-                    Les abonnements sont gérés manuellement par Vendora. Aucun
-                    paiement en ligne n’est effectué depuis cette page.
+                    Les paiements sont renouvelés automatiquement selon la
+                    période de votre forfait. Gérez ou résiliez votre abonnement
+                    via le portail sécurisé Stripe.
                 </p>
             </div>
         </header>
@@ -104,9 +110,7 @@ defineOptions({
 
             <dl class="mt-5 grid gap-4 text-sm sm:grid-cols-2">
                 <div>
-                    <dt class="text-muted-foreground">
-                        Tarif mensuel indicatif
-                    </dt>
+                    <dt class="text-muted-foreground">Tarif par période</dt>
                     <dd class="mt-1 font-medium">
                         {{ subscription.plan.monthly_price }}
                         {{ subscription.plan.currency }}
@@ -160,6 +164,41 @@ defineOptions({
                 suspendues. Contactez Vendora pour mettre à jour votre
                 abonnement.
             </p>
+
+            <p
+                v-if="subscription.cancel_at_period_end"
+                class="mt-4 rounded-lg bg-amber-500/10 p-3 text-sm text-amber-800"
+            >
+                La résiliation est programmée. Votre accès reste actif jusqu’à
+                la fin de la période déjà payée.
+            </p>
+
+            <p
+                v-if="errors?.stripe"
+                class="mt-4 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
+            >
+                {{ errors.stripe }}
+            </p>
+
+            <form
+                v-if="can_manage_billing"
+                class="mt-5"
+                @submit.prevent="
+                    billingForm.post(`/stores/${store.id}/subscription/portal`)
+                "
+            >
+                <button
+                    type="submit"
+                    class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
+                    :disabled="billingForm.processing"
+                >
+                    {{
+                        billingForm.processing
+                            ? 'Ouverture…'
+                            : 'Gérer mon abonnement dans Stripe'
+                    }}
+                </button>
+            </form>
         </section>
 
         <section

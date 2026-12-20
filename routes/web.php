@@ -117,6 +117,8 @@ Route::middleware('auth')->group(function () {
     Route::middleware('can:manage,store')->group(function () {
         Route::get('stores/{store}/settings', [StoreController::class, 'settings'])
             ->name('stores.settings.edit');
+        Route::post('stores/{store}/subscription/portal', [StripeSubscriptionController::class, 'portal'])
+            ->name('stores.subscription.portal');
         Route::patch('stores/{store}/settings', [StoreController::class, 'updateFiscalProfile'])
             ->name('stores.settings.update');
         Route::get('stores/{store}/team', [StoreInvitationController::class, 'index'])

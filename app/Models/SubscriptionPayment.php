@@ -19,6 +19,8 @@ use Illuminate\Support\Carbon;
     'currency',
     'status',
     'paid_at',
+    'checkout_mode',
+    'recurring_consent_at',
 ])]
 class SubscriptionPayment extends Model
 {
@@ -27,6 +29,7 @@ class SubscriptionPayment extends Model
         return [
             'amount' => 'integer',
             'paid_at' => 'datetime',
+            'recurring_consent_at' => 'datetime',
         ];
     }
 

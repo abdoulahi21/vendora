@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Payment;
 use App\Models\Store;
 use App\Models\StoreSubscription;
+use App\Models\StripeSubscription;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
@@ -44,10 +45,7 @@ class StoreController extends Controller
         if ($selectedPlan
             && ! $user->stores()->exists()
             && ! $selectedPlan->isFree()
-            && ! $user->subscriptionPayments()
-                ->where('subscription_plan_id', $selectedPlan->id)
-                ->where('status', 'paid')
-                ->exists()) {
+            && ! $user->hasPaidPlanAccess($selectedPlan)) {
             return to_route('subscription.checkout.show')
                 ->withErrors(['stripe' => 'Confirmez le paiement du forfait avant de créer votre boutique.']);
         }
@@ -67,14 +65,19 @@ class StoreController extends Controller
             $isFirstStore = ! $lockedUser->stores()->exists();
             $plan = $isFirstStore ? $lockedUser->selectedSubscriptionPlan()->first() : null;
 
-            if ($plan && ! $plan->isFree() && ! $lockedUser->subscriptionPayments()
-                ->where('subscription_plan_id', $plan->id)
-                ->where('status', 'paid')
-                ->exists()) {
+            if ($plan && ! $plan->isFree() && ! $lockedUser->hasPaidPlanAccess($plan)) {
                 throw ValidationException::withMessages([
                     'subscription' => 'Le paiement du forfait doit être confirmé avant la création de la boutique.',
                 ]);
             }
+
+            $billing = $plan && ! $plan->isFree()
+                ? $lockedUser->stripeSubscriptions()
+                    ->where('subscription_plan_id', $plan->id)
+                    ->whereHas('payment', fn ($query) => $query->where('status', 'paid'))
+                    ->latest()
+                    ->first()
+                : null;
 
             $store = Store::create([
                 ...array_diff_key($validated, ['logo' => true]),
@@ -94,21 +97,32 @@ class StoreController extends Controller
             }
 
             if ($plan) {
-                $startsAt = CarbonImmutable::now($store->timezone)->startOfDay();
-                $endsAt = match ($plan->period_unit) {
-                    'day' => $startsAt->addDays($plan->period_count)->subDay(),
-                    'month' => $startsAt->addMonthsNoOverflow($plan->period_count)->subDay(),
-                    default => throw ValidationException::withMessages([
-                        'subscription' => 'La durée du forfait sélectionné est invalide.',
-                    ]),
-                };
+                if ($billing) {
+                    $startsAt = $billing->startsAtForTimezone($store->timezone);
+                    $endsAt = $billing->endsAtForTimezone($store->timezone);
+                    $status = $billing->storeStatus();
+                } else {
+                    $periodStart = CarbonImmutable::now($store->timezone)->startOfDay();
+                    $periodEnd = match ($plan->period_unit) {
+                        'day' => $periodStart->addDays($plan->period_count)->subDay(),
+                        'month' => $periodStart->addMonthsNoOverflow($plan->period_count)->subDay(),
+                        default => throw ValidationException::withMessages([
+                            'subscription' => 'La durée du forfait sélectionné est invalide.',
+                        ]),
+                    };
+                    $startsAt = $periodStart->toDateString();
+                    $endsAt = $periodEnd->toDateString();
+                    $status = $plan->isFree() ? 'trial' : 'active';
+                }
 
                 $store->subscription()->create([
                     'subscription_plan_id' => $plan->id,
-                    'status' => $plan->isFree() ? 'trial' : 'active',
-                    'starts_at' => $startsAt->toDateString(),
-                    'ends_at' => $endsAt->toDateString(),
+                    'status' => $status,
+                    'starts_at' => $startsAt,
+                    'ends_at' => $endsAt,
                     'updated_by' => $lockedUser->id,
+                    'stripe_subscription_id' => $billing?->stripe_subscription_id,
+                    'grace_period_ends_at' => $billing?->grace_period_ends_at,
                 ]);
             }
 
@@ -156,10 +170,15 @@ class StoreController extends Controller
         ]);
     }
 
-    public function subscription(Store $store): Response
+    public function subscription(Request $request, Store $store): Response
     {
         /** @var StoreSubscription|null $subscription */
         $subscription = $store->subscription()->with('plan')->first();
+        $billing = $subscription?->stripe_subscription_id
+            ? StripeSubscription::query()
+                ->where('stripe_subscription_id', $subscription->stripe_subscription_id)
+                ->first()
+            : null;
 
         return Inertia::render('stores/Subscription', [
             'store' => [
@@ -172,6 +191,7 @@ class StoreController extends Controller
                 'ends_at' => $subscription->ends_at?->toDateString(),
                 'manual_payment_reference' => $subscription->manual_payment_reference,
                 'is_usable' => $subscription->isUsableFor($store),
+                'cancel_at_period_end' => $billing !== null && $billing->cancel_at_period_end,
                 'plan' => [
                     'name' => $subscription->plan->name,
                     'description' => $subscription->plan->description,
@@ -181,6 +201,8 @@ class StoreController extends Controller
                     'member_limit' => $subscription->plan->member_limit,
                 ],
             ] : null,
+            'can_manage_billing' => $billing
+                && $billing->user_id === $request->user()?->id,
             'usage' => [
                 'products' => $store->products()->count(),
                 'members' => $store->users()->count(),

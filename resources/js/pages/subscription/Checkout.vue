@@ -17,7 +17,7 @@ defineProps<{
     errors?: Record<string, string>;
 }>();
 
-const form = useForm({});
+const form = useForm({ recurring_consent: false });
 
 function periodLabel(unit: 'day' | 'month', count: number): string {
     const label = unit === 'day' ? 'jour' : 'mois';
@@ -61,11 +61,36 @@ function periodLabel(unit: 'day' | 'month', count: number): string {
                     </p>
                 </div>
                 <p class="mt-3 text-xs text-muted-foreground">
-                    Durée :
-                    {{ periodLabel(plan.period_unit, plan.period_count) }}.
-                    Paiement unique; aucun renouvellement automatique.
+                    Renouvellement automatique tous les
+                    {{ periodLabel(plan.period_unit, plan.period_count) }},
+                    jusqu’à résiliation. Vous pourrez gérer ou résilier
+                    l’abonnement depuis votre espace client Stripe.
                 </p>
             </div>
+
+            <label class="mt-5 flex items-start gap-3 text-sm leading-6">
+                <input
+                    v-model="form.recurring_consent"
+                    type="checkbox"
+                    required
+                    class="mt-1 size-4 rounded border-input accent-primary"
+                />
+                <span>
+                    J’accepte le prélèvement récurrent de
+                    {{ Number(plan.price).toLocaleString('fr-FR') }}
+                    {{ plan.currency }} tous les
+                    {{ periodLabel(plan.period_unit, plan.period_count) }} et
+                    comprends que je peux résilier à tout moment.
+                </span>
+            </label>
+            <p
+                v-if="
+                    errors?.recurring_consent || form.errors.recurring_consent
+                "
+                class="mt-2 text-sm text-destructive"
+            >
+                {{ errors?.recurring_consent ?? form.errors.recurring_consent }}
+            </p>
 
             <p
                 v-if="test_mode"
@@ -96,7 +121,7 @@ function periodLabel(unit: 'day' | 'month', count: number): string {
                     :disabled="form.processing"
                 >
                     <Spinner v-if="form.processing" />
-                    Continuer vers Stripe Checkout
+                    Continuer vers l’abonnement Stripe
                 </Button>
             </form>
         </section>
