@@ -1,43 +1,29 @@
+
 <?php
 
-namespace Database\Seeders;
-
-use App\Models\User;
-use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
-use Illuminate\Support\Str;
-use RuntimeException;
+use Illuminate\Support\Facades\Hash;
+use App\Models\User;
 
-class DatabaseSeeder extends Seeder
+class AdminSeeder extends Seeder
 {
-    use WithoutModelEvents;
-
-    /**
-     * Seed the application's database.
-     */
     public function run(): void
     {
-        $this->call(SubscriptionPlanSeeder::class);
+        $email = env('PLATFORM_ADMIN_EMAILSL');
+        $password = env('PLATFORM_ADMIN_PASSWORD');
 
-        $adminEmail = config('platform.admin_emails.0');
-
-        if (! is_string($adminEmail) || $adminEmail === '') {
-            throw new RuntimeException('Set PLATFORM_ADMIN_EMAILS before seeding the database.');
+        if (!$email || !$password) {
+            throw new \RuntimeException(
+                'ADMIN_EMAIL et ADMIN_PASSWORD sont obligatoires.'
+            );
         }
 
-        $temporaryPassword = Str::password(32);
-        $admin = User::query()->firstOrCreate(
-            ['email' => $adminEmail],
+        User::updateOrCreate(
+            ['email' => $email],
             [
-                'name' => 'Admin plateforme',
-                'email_verified_at' => now(),
-                'password' => $temporaryPassword,
-            ],
+                'name' => env('ADMIN_NAME', 'Administrateur'),
+                'password' => Hash::make($password),
+            ]
         );
-
-        if ($admin->wasRecentlyCreated) {
-            $this->command?->warn("Mot de passe initial de {$adminEmail} (affiché une seule fois) :");
-            $this->command?->line($temporaryPassword);
-        }
     }
 }
