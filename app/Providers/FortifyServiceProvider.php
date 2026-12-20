@@ -57,6 +57,7 @@ class FortifyServiceProvider extends ServiceProvider
         Fortify::loginView(fn (Request $request) => Inertia::render('auth/Login', [
             'canResetPassword' => Features::enabled(Features::resetPasswords()),
             'status' => $request->session()->get('status'),
+            'socialProviders' => $this->socialProviders(),
         ]));
 
         Fortify::resetPasswordView(fn (Request $request) => Inertia::render('auth/ResetPassword', [
@@ -69,12 +70,16 @@ class FortifyServiceProvider extends ServiceProvider
             'status' => $request->session()->get('status'),
         ]));
 
-        Fortify::verifyEmailView(fn (Request $request) => Inertia::render('auth/VerifyEmail', [
-            'status' => $request->session()->get('status'),
-        ]));
-
-        Fortify::registerView(fn () => Inertia::render('auth/Register', [
+        Fortify::registerView(fn (Request $request) => Inertia::render('auth/Register', [
             'passwordRules' => Password::defaults()->toPasswordRulesString(),
+            'socialProviders' => $this->socialProviders(),
+            'socialProfile' => $request->session()->get('social_auth.pending')
+                ? [
+                    'provider' => $request->session()->get('social_auth.pending.provider'),
+                    'name' => $request->session()->get('social_auth.pending.name'),
+                    'email' => $request->session()->get('social_auth.pending.email'),
+                ]
+                : null,
             'plans' => SubscriptionPlan::query()
                 ->where('is_active', true)
                 ->orderBy('monthly_price')
@@ -94,6 +99,24 @@ class FortifyServiceProvider extends ServiceProvider
         Fortify::twoFactorChallengeView(fn () => Inertia::render('auth/TwoFactorChallenge'));
 
         Fortify::confirmPasswordView(fn () => Inertia::render('auth/ConfirmPassword'));
+    }
+
+    /**
+     * @return array{google: bool, apple: bool}
+     */
+    private function socialProviders(): array
+    {
+        return [
+            'google' => filled(config('services.google.client_id'))
+                && filled(config('services.google.client_secret'))
+                && filled(config('services.google.redirect')),
+            'apple' => filled(config('services.apple.client_id'))
+                && filled(config('services.apple.redirect'))
+                && (filled(config('services.apple.client_secret'))
+                    || (filled(config('services.apple.private_key'))
+                        && filled(config('services.apple.key_id'))
+                        && filled(config('services.apple.team_id')))),
+        ];
     }
 
     /**

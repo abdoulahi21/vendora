@@ -3,8 +3,6 @@
 namespace Tests\Feature\Auth;
 
 use App\Models\SubscriptionPlan;
-use App\Models\User;
-use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -61,9 +59,11 @@ class RegistrationTest extends TestCase
 
         $this->assertAuthenticated();
         $response->assertRedirect(route('dashboard', absolute: false));
+        $this->get(route('dashboard'))->assertOk();
+        $this->get(route('profile.edit'))->assertOk();
     }
 
-    public function test_registration_sends_an_email_verification_notification(): void
+    public function test_registration_does_not_send_an_email_verification_notification(): void
     {
         Notification::fake();
         $plan = $this->createFreePlan();
@@ -76,9 +76,11 @@ class RegistrationTest extends TestCase
             'subscription_plan_id' => $plan->id,
         ]);
 
-        $user = User::query()->where('email', 'new-user@example.com')->firstOrFail();
-
-        Notification::assertSentTo($user, VerifyEmail::class);
+        $this->assertDatabaseHas('users', [
+            'email' => 'new-user@example.com',
+            'email_verified_at' => null,
+        ]);
+        Notification::assertNothingSent();
     }
 
     private function createFreePlan(): SubscriptionPlan

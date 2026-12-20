@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Form, Head } from '@inertiajs/vue3';
+import { computed } from 'vue';
 import InputError from '@/components/InputError.vue';
 import PasswordInput from '@/components/PasswordInput.vue';
 import TextLink from '@/components/TextLink.vue';
@@ -20,10 +21,25 @@ defineOptions({
     },
 });
 
-defineProps<{
+const props = defineProps<{
     status?: string;
     canResetPassword: boolean;
+    socialProviders: {
+        google: boolean;
+        apple: boolean;
+    };
 }>();
+
+const socialLinks = computed(() =>
+    [
+        props.socialProviders.google
+            ? { label: 'Google', href: '/auth/google/redirect' }
+            : null,
+        props.socialProviders.apple
+            ? { label: 'Apple', href: '/auth/apple/redirect' }
+            : null,
+    ].filter((provider) => provider !== null),
+);
 </script>
 
 <template>
@@ -114,4 +130,18 @@ defineProps<{
             <TextLink :href="register()" :tabindex="5">Sign up</TextLink>
         </div>
     </Form>
+
+    <div v-if="socialLinks.length" class="mt-6 grid gap-3">
+        <p class="text-center text-sm text-muted-foreground">
+            Or continue with
+        </p>
+        <a
+            v-for="provider in socialLinks"
+            :key="provider.label"
+            :href="provider.href"
+            class="inline-flex min-h-10 items-center justify-center rounded-md border border-input bg-background px-4 py-2 text-sm font-medium transition-colors hover:bg-accent hover:text-accent-foreground"
+        >
+            Continue with {{ provider.label }}
+        </a>
+    </div>
 </template>

@@ -9,7 +9,7 @@ import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { login } from '@/routes';
 import { store } from '@/routes/register';
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 
 const props = defineProps<{
     passwordRules: string;
@@ -24,9 +24,33 @@ const props = defineProps<{
         product_limit: number | null;
         member_limit: number | null;
     }>;
+    socialProviders: {
+        google: boolean;
+        apple: boolean;
+    };
+    socialProfile: {
+        provider: 'google' | 'apple';
+        name: string | null;
+        email: string | null;
+    } | null;
 }>();
 
 const selectedPlanId = ref<number | null>(props.plans[0]?.id ?? null);
+const registrationForm = computed(() =>
+    props.socialProfile
+        ? { action: '/register/social', method: 'post' as const }
+        : store.form(),
+);
+const socialLinks = computed(() =>
+    [
+        props.socialProviders.google
+            ? { label: 'Google', href: '/auth/google/redirect' }
+            : null,
+        props.socialProviders.apple
+            ? { label: 'Apple', href: '/auth/apple/redirect' }
+            : null,
+    ].filter((provider) => provider !== null),
+);
 
 function formatPeriod(plan: (typeof props.plans)[number]): string {
     const unit = plan.period_unit === 'day' ? 'jour' : 'mois';
@@ -47,11 +71,18 @@ defineOptions({
     <Head title="Register" />
 
     <Form
-        v-bind="store.form()"
+        v-bind="registrationForm"
         :reset-on-success="['password', 'password_confirmation']"
         v-slot="{ errors, processing }"
         class="mx-auto flex w-full flex-col gap-6"
     >
+        <p
+            v-if="socialProfile"
+            class="text-center text-sm text-muted-foreground"
+        >
+            Finish creating your account with {{ socialProfile.provider }}.
+        </p>
+
         <div class="grid gap-6 lg:grid-cols-2">
             <div class="grid gap-2">
                 <Label for="name">Name</Label>
@@ -63,6 +94,7 @@ defineOptions({
                     autocomplete="name"
                     name="name"
                     placeholder="Full name"
+                    :value="socialProfile?.name ?? undefined"
                     class="focus-visible:border-emerald-600 focus-visible:ring-emerald-500/30"
                 />
                 <InputError :message="errors.name" />
@@ -77,6 +109,8 @@ defineOptions({
                     autocomplete="email"
                     name="email"
                     placeholder="email@example.com"
+                    :value="socialProfile?.email ?? undefined"
+                    :readonly="Boolean(socialProfile?.email)"
                     class="focus-visible:border-emerald-600 focus-visible:ring-emerald-500/30"
                 />
                 <InputError :message="errors.email" />
@@ -183,7 +217,7 @@ defineOptions({
                 <InputError :message="errors.subscription_plan_id" />
             </fieldset>
 
-            <div class="grid gap-2">
+            <div v-if="!socialProfile" class="grid gap-2">
                 <Label for="password">Password</Label>
                 <PasswordInput
                     id="password"
@@ -197,7 +231,7 @@ defineOptions({
                 <InputError :message="errors.password" />
             </div>
 
-            <div class="grid gap-2">
+            <div v-if="!socialProfile" class="grid gap-2">
                 <Label for="password_confirmation">Confirm password</Label>
                 <PasswordInput
                     id="password_confirmation"
@@ -218,8 +252,22 @@ defineOptions({
                 data-test="register-user-button"
             >
                 <Spinner v-if="processing" />
-                Create account
+                {{ socialProfile ? 'Finish sign up' : 'Create account' }}
             </Button>
+        </div>
+
+        <div v-if="!socialProfile && socialLinks.length" class="grid gap-3">
+            <p class="text-center text-sm text-muted-foreground">
+                Or sign up with
+            </p>
+            <a
+                v-for="provider in socialLinks"
+                :key="provider.label"
+                :href="provider.href"
+                class="inline-flex min-h-10 items-center justify-center rounded-md border border-input bg-background px-4 py-2 text-sm font-medium transition-colors hover:bg-accent hover:text-accent-foreground"
+            >
+                Continue with {{ provider.label }}
+            </a>
         </div>
 
         <div class="text-center text-sm text-muted-foreground">

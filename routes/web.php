@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\PlatformAdminController;
 use App\Http\Controllers\PlatformSubscriptionController;
+use App\Http\Controllers\SocialAuthenticationController;
 use App\Http\Controllers\StoreController;
 use App\Http\Controllers\StoreCustomerController;
 use App\Http\Controllers\StoreInvitationController;
@@ -17,7 +18,22 @@ Route::post('stripe/webhook', [StripeSubscriptionController::class, 'webhook'])
     ->withoutMiddleware(ValidateCsrfToken::class)
     ->name('stripe.webhook');
 
-Route::middleware(['auth', 'verified'])->group(function () {
+Route::middleware('guest')->group(function () {
+    Route::get('auth/{provider}/redirect', [SocialAuthenticationController::class, 'redirect'])
+        ->whereIn('provider', ['google', 'apple'])
+        ->name('social.redirect');
+    Route::get('auth/google/callback', [SocialAuthenticationController::class, 'callback'])
+        ->defaults('provider', 'google')
+        ->name('social.google.callback');
+    Route::post('auth/apple/callback', [SocialAuthenticationController::class, 'callback'])
+        ->defaults('provider', 'apple')
+        ->withoutMiddleware(ValidateCsrfToken::class)
+        ->name('social.apple.callback');
+    Route::post('register/social', [SocialAuthenticationController::class, 'store'])
+        ->name('register.social.store');
+});
+
+Route::middleware('auth')->group(function () {
     Route::get('dashboard', [StoreController::class, 'index'])->name('dashboard');
     Route::post('stores', [StoreController::class, 'store'])->name('stores.store');
     Route::get('store-invitations/{token}', [StoreInvitationController::class, 'show'])

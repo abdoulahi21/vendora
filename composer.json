@@ -14,9 +14,11 @@
         "laravel/chisel": "^0.1.0",
         "laravel/fortify": "^1.45.0",
         "laravel/framework": "^13.17",
+        "laravel/socialite": "^5.33",
         "laravel/tinker": "^3.0",
         "laravel/wayfinder": "^0.1.14",
-        "resend/resend-laravel": "^1.7"
+        "resend/resend-laravel": "^1.7",
+        "socialiteproviders/apple": "^6.1"
     },
     "require-dev": {
         "fakerphp/faker": "^1.24",

@@ -2,47 +2,18 @@
 
 namespace Tests\Feature\Auth;
 
-use App\Models\User;
-use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Notification;
-use Laravel\Fortify\Features;
+use Illuminate\Support\Facades\Route;
 use Tests\TestCase;
 
 class VerificationNotificationTest extends TestCase
 {
     use RefreshDatabase;
 
-    protected function setUp(): void
+    public function test_verification_routes_are_not_registered(): void
     {
-        parent::setUp();
-
-        $this->skipUnlessFortifyHas(Features::emailVerification());
-    }
-
-    public function test_sends_verification_notification(): void
-    {
-        Notification::fake();
-
-        $user = User::factory()->unverified()->create();
-
-        $this->actingAs($user)
-            ->post(route('verification.send'))
-            ->assertRedirect(route('home'));
-
-        Notification::assertSentTo($user, VerifyEmail::class);
-    }
-
-    public function test_does_not_send_verification_notification_if_email_is_verified(): void
-    {
-        Notification::fake();
-
-        $user = User::factory()->create();
-
-        $this->actingAs($user)
-            ->post(route('verification.send'))
-            ->assertRedirect(route('dashboard', absolute: false));
-
-        Notification::assertNothingSent();
+        $this->assertFalse(Route::has('verification.notice'));
+        $this->assertFalse(Route::has('verification.send'));
+        $this->assertFalse(Route::has('verification.verify'));
     }
 }
