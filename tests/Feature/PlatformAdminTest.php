@@ -5,7 +5,9 @@ namespace Tests\Feature;
 use App\Models\Store;
 use App\Models\SubscriptionPlan;
 use App\Models\User;
+use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Gate;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
@@ -23,6 +25,25 @@ class PlatformAdminTest extends TestCase
 
         $this->get(route('platform.users.index'))
             ->assertForbidden();
+    }
+
+    public function test_database_seeder_creates_the_configured_platform_admin_idempotently(): void
+    {
+        config()->set('platform.admin_emails', ['admin@example.test']);
+
+        $this->seed(DatabaseSeeder::class);
+
+        $admin = User::query()->where('email', 'admin@example.test')->firstOrFail();
+        $passwordHash = $admin->password;
+
+        $this->assertSame('Admin plateforme', $admin->name);
+        $this->assertNotNull($admin->email_verified_at);
+        $this->assertTrue(Gate::forUser($admin)->allows('manage-platform'));
+
+        $this->seed(DatabaseSeeder::class);
+
+        $this->assertSame(1, User::query()->where('email', 'admin@example.test')->count());
+        $this->assertSame($passwordHash, $admin->fresh()->password);
     }
 
     public function test_platform_dashboard_shows_store_user_and_subscription_indicators(): void
