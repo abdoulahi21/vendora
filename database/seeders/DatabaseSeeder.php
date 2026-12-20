@@ -9,19 +9,19 @@ class DatabaseSeeder extends Seeder
 {
     public function run(): void
     {
-        $email = env('PLATFORM_ADMIN_EMAILS');
-        $password = env('PLATFORM_ADMIN_PASSWORD');
+        $email = env('ADMIN_EMAILS');
+        $password = env('ADMIN_PASSWORD');
 
         if (!$email || !$password) {
             throw new \RuntimeException(
-                'PLATFORM_ADMIN_EMAILS et PLATFORM_ADMIN_PASSWORD sont obligatoires.'
+                'ADMIN_EMAILS et ADMIN_PASSWORD sont obligatoires.'
             );
         }
 
         User::updateOrCreate(
             ['email' => $email],
             [
-                'name' => env('PLATFORM_ADMIN_NAME', 'Administrateur'),
+                'name' => env('ADMIN_NAME', 'Abdou lahi diallo'),
                 'password' => Hash::make($password),
             ]
         );
