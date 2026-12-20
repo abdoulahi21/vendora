@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Head, Link } from '@inertiajs/vue3';
+import { Head, Link, router } from '@inertiajs/vue3';
 
 type StoreSummary = { id: number; name: string };
 type UserSummary = {
@@ -8,6 +8,7 @@ type UserSummary = {
     email: string;
     is_verified: boolean;
     created_at: string | null;
+    can_delete: boolean;
     stores: StoreSummary[];
 };
 type PaginatedUsers = {
@@ -25,6 +26,16 @@ defineProps<{
     users: PaginatedUsers;
     filters: { search: string };
 }>();
+
+function deleteUser(user: UserSummary): void {
+    const confirmed = window.confirm(
+        `Supprimer définitivement ${user.name} (${user.email}) ? Ses boutiques et leurs données seront également supprimées. Les membres de ces boutiques perdront leur accès. Cette action est irréversible.`,
+    );
+
+    if (confirmed) {
+        router.delete(`/platform/users/${user.id}`, { preserveScroll: true });
+    }
+}
 
 defineOptions({
     layout: {
@@ -51,9 +62,9 @@ defineOptions({
                     Utilisateurs de la plateforme
                 </h1>
                 <p class="mt-1 text-sm text-muted-foreground">
-                    Consultez les comptes, leur vérification et leurs boutiques
-                    associées. Aucune action de suppression ou de suspension
-                    n’est proposée ici.
+                    La suppression d’un compte efface aussi ses boutiques et
+                    leurs données. Les boutiques où il est seulement membre
+                    restent disponibles.
                 </p>
             </div>
             <Link
@@ -104,7 +115,7 @@ defineOptions({
                 <article
                     v-for="user in users.data"
                     :key="user.id"
-                    class="grid gap-3 px-5 py-4 md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_auto]"
+                    class="grid gap-3 px-5 py-4 md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_auto_auto]"
                 >
                     <div class="min-w-0">
                         <h3 class="truncate font-medium">{{ user.name }}</h3>
@@ -150,6 +161,23 @@ defineOptions({
                         <p class="mt-2 text-xs text-muted-foreground">
                             Inscrit le {{ user.created_at ?? '—' }}
                         </p>
+                    </div>
+                    <div class="flex items-center md:justify-end">
+                        <button
+                            v-if="user.can_delete"
+                            type="button"
+                            class="rounded-lg border border-destructive px-3 py-2 text-sm font-medium text-destructive hover:bg-destructive/10"
+                            @click="deleteUser(user)"
+                        >
+                            Supprimer
+                        </button>
+                        <span
+                            v-else
+                            class="text-xs text-muted-foreground"
+                            title="Le compte connecté ou le dernier administrateur ne peut pas être supprimé."
+                        >
+                            Protégé
+                        </span>
                     </div>
                 </article>
             </div>

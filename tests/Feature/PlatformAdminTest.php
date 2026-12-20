@@ -7,8 +7,10 @@ use App\Models\SubscriptionPlan;
 use App\Models\User;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
@@ -26,6 +28,87 @@ class PlatformAdminTest extends TestCase
 
         $this->get(route('platform.users.index'))
             ->assertForbidden();
+
+        $this->delete(route('platform.users.destroy', $user))
+            ->assertForbidden();
+    }
+
+    public function test_admin_deletion_removes_owned_stores_files_and_credentials_but_keeps_other_stores(): void
+    {
+        Storage::fake('public');
+
+        $admin = User::factory()->create(['email' => 'admin@example.test']);
+        config()->set('platform.admin_emails', ['admin@example.test']);
+
+        $user = User::factory()->create(['email' => 'removed@example.test']);
+        $remainingMember = User::factory()->create();
+        $otherOwner = User::factory()->create();
+
+        $ownedStore = Store::create([
+            'name' => 'Boutique à supprimer',
+            'slug' => 'boutique-a-supprimer',
+            'logo_path' => 'stores/1/logo/logo.png',
+        ]);
+        $ownedStore->users()->attach($user, ['role' => Store::ROLE_OWNER]);
+        $ownedStore->users()->attach($remainingMember, ['role' => Store::ROLE_STAFF]);
+        $product = $ownedStore->products()->create([
+            'name' => 'Produit à supprimer',
+            'image_path' => "stores/{$ownedStore->id}/products/image.png",
+        ]);
+
+        $logoPath = "stores/{$ownedStore->id}/logo/logo.png";
+        $imagePath = "stores/{$ownedStore->id}/products/image.png";
+        $ownedStore->update(['logo_path' => $logoPath]);
+        Storage::disk('public')->put($logoPath, 'logo');
+        Storage::disk('public')->put($imagePath, 'image');
+
+        $sharedStore = Store::create([
+            'name' => 'Boutique partagée',
+            'slug' => 'boutique-partagee',
+        ]);
+        $sharedStore->users()->attach($otherOwner, ['role' => Store::ROLE_OWNER]);
+        $sharedStore->users()->attach($user, ['role' => Store::ROLE_STAFF]);
+
+        DB::table('sessions')->insert([
+            'id' => 'session-for-deleted-user',
+            'user_id' => $user->id,
+            'payload' => '',
+            'last_activity' => time(),
+        ]);
+        DB::table('password_reset_tokens')->insert([
+            'email' => $user->email,
+            'token' => 'reset-token',
+        ]);
+
+        $this->actingAs($admin)
+            ->delete(route('platform.users.destroy', $user))
+            ->assertRedirect();
+
+        $this->assertDatabaseMissing('users', ['id' => $user->id]);
+        $this->assertDatabaseMissing('stores', ['id' => $ownedStore->id]);
+        $this->assertDatabaseMissing('products', ['id' => $product->id]);
+        $this->assertDatabaseHas('users', ['id' => $remainingMember->id]);
+        $this->assertDatabaseHas('stores', ['id' => $sharedStore->id]);
+        $this->assertDatabaseMissing('store_user', [
+            'store_id' => $sharedStore->id,
+            'user_id' => $user->id,
+        ]);
+        $this->assertDatabaseMissing('sessions', ['id' => 'session-for-deleted-user']);
+        $this->assertDatabaseMissing('password_reset_tokens', ['email' => $user->email]);
+        Storage::disk('public')->assertMissing($logoPath);
+        Storage::disk('public')->assertMissing($imagePath);
+    }
+
+    public function test_platform_admin_cannot_delete_their_own_account(): void
+    {
+        $admin = User::factory()->create(['email' => 'admin@example.test']);
+        config()->set('platform.admin_emails', ['admin@example.test']);
+
+        $this->actingAs($admin)
+            ->delete(route('platform.users.destroy', $admin))
+            ->assertSessionHasErrors('user');
+
+        $this->assertDatabaseHas('users', ['id' => $admin->id]);
     }
 
     public function test_database_seeder_creates_the_configured_platform_admin_idempotently(): void
@@ -137,6 +220,7 @@ class PlatformAdminTest extends TestCase
                 ->where('filters.search', 'aminata@example.test')
                 ->where('users.total', 1)
                 ->where('users.data.0.email', 'aminata@example.test')
+                ->where('users.data.0.can_delete', true)
                 ->where('users.data.0.stores.0.name', 'Atelier Soleil'),
             );
     }

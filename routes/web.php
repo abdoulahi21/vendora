@@ -86,6 +86,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::middleware('can:manage-platform')->prefix('platform')->name('platform.')->group(function () {
         Route::get('/', [PlatformAdminController::class, 'index'])->name('dashboard');
         Route::get('users', [PlatformAdminController::class, 'users'])->name('users.index');
+        Route::delete('users/{user}', [PlatformAdminController::class, 'destroyUser'])
+            ->name('users.destroy');
         Route::get('subscriptions', [PlatformSubscriptionController::class, 'index'])
             ->name('subscriptions.index');
         Route::post('subscription-plans', [PlatformSubscriptionController::class, 'storePlan'])
