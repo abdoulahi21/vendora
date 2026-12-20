@@ -94,7 +94,7 @@ defineOptions({
                     autocomplete="name"
                     name="name"
                     placeholder="Full name"
-                    :value="socialProfile?.name ?? undefined"
+                    :default-value="socialProfile?.name ?? undefined"
                     class="focus-visible:border-emerald-600 focus-visible:ring-emerald-500/30"
                 />
                 <InputError :message="errors.name" />
@@ -109,7 +109,7 @@ defineOptions({
                     autocomplete="email"
                     name="email"
                     placeholder="email@example.com"
-                    :value="socialProfile?.email ?? undefined"
+                    :default-value="socialProfile?.email ?? undefined"
                     :readonly="Boolean(socialProfile?.email)"
                     class="focus-visible:border-emerald-600 focus-visible:ring-emerald-500/30"
                 />
