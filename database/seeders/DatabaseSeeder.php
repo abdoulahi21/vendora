@@ -12,11 +12,11 @@ class DatabaseSeeder extends Seeder
         $email = env('ADMIN_EMAILS');
         $password = env('ADMIN_PASSWORD');
 
-        if (!$email || !$password) {
-            throw new \RuntimeException(
-                'ADMIN_EMAILS et ADMIN_PASSWORD sont obligatoires.'
-            );
-        }
+        // if (!$email || !$password) {
+        //     throw new \RuntimeException(
+        //         'ADMIN_EMAILS et ADMIN_PASSWORD sont obligatoires.'
+        //     );
+        // }
 
         User::updateOrCreate(
             ['email' => $email],
